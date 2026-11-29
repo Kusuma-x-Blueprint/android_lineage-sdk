@@ -15,7 +15,9 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.TypedArray;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.ServiceManager;
 import android.os.SystemProperties;
 import android.os.UserHandle;
@@ -317,7 +319,7 @@ public class ConstraintsHelper {
         checkIntent();
 
         if (isAvailable() && mReplacesKey != null) {
-            Graveyard.get(mContext).addTombstones(mReplacesKey);
+            Graveyard.get(mContext).addReplacedTombstones(mReplacesKey);
         }
 
         Graveyard.get(mContext).summonReaper(mPref.getPreferenceManager());
@@ -346,6 +348,10 @@ public class ConstraintsHelper {
 
         private Set<String> mDeathRow = new ArraySet<>();
 
+        private final Set<String> mReplacedKeys = new ArraySet<>();
+
+        private final Handler mHandler = new Handler(Looper.getMainLooper());
+
         private static Graveyard sInstance;
 
         private final Context mContext;
@@ -367,9 +373,11 @@ public class ConstraintsHelper {
             }
         }
 
-        public void addTombstones(String[] prefs) {
+        public void addReplacedTombstones(String[] prefs) {
             synchronized (mDeathRow) {
-                mDeathRow.addAll(Arrays.asList(prefs));
+                final List<String> keys = Arrays.asList(prefs);
+                mDeathRow.addAll(keys);
+                mReplacedKeys.addAll(keys);
             }
         }
 
@@ -391,19 +399,30 @@ public class ConstraintsHelper {
             return null;
         }
 
-        private void hidePreference(PreferenceManager mgr, Preference pref) {
+        private void hidePreference(PreferenceManager mgr, Preference pref, boolean remove) {
             pref.setVisible(false);
             // Hide the group if nothing is visible
             final PreferenceGroup group = getParent(pref, pref);
-            boolean allHidden = true;
-            for (int i = 0; i < group.getPreferenceCount(); i++) {
-                if (group.getPreference(i).isVisible()) {
-                    allHidden = false;
-                    break;
+            if (group != null) {
+                boolean allHidden = true;
+                for (int i = 0; i < group.getPreferenceCount(); i++) {
+                    if (group.getPreference(i).isVisible()) {
+                        allHidden = false;
+                        break;
+                    }
+                }
+                if (allHidden) {
+                    group.setVisible(false);
                 }
             }
-            if (allHidden) {
-                group.setVisible(false);
+            if (remove) {
+                // Defer removal until PreferenceGroup.onAttached() finishes iterating its children.
+                mHandler.post(() -> {
+                    final PreferenceGroup parent = pref.getParent();
+                    if (parent != null) {
+                        parent.removePreference(pref);
+                    }
+                });
             }
         }
 
@@ -413,7 +432,7 @@ public class ConstraintsHelper {
                 for (String dead : mDeathRow) {
                     Preference deadPref = mgr.findPreference(dead);
                     if (deadPref != null) {
-                        hidePreference(mgr, deadPref);
+                        hidePreference(mgr, deadPref, mReplacedKeys.remove(dead));
                     } else {
                         notReadyForReap.add(dead);
                     }
