@@ -41,10 +41,12 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
     private final PartInfo mPart;
 
     private final Uri mSettingUri;
+    private final String mSettingKey;
     private final boolean mDefaultValue;
 
     private Uri mWatchUri;
     private boolean mAttached;
+    private Boolean mRemoteChecked;
 
     public LineagePartsPrimarySwitchPreference(Context context, AttributeSet attrs,
             int defStyleAttr, int defStyleRes) {
@@ -68,7 +70,8 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         mDefaultValue = defAttrs.getBoolean(0, false);
         defAttrs.recycle();
 
-        mSettingUri = getSettingUri(!TextUtils.isEmpty(settingKey) ? settingKey : getKey());
+        mSettingKey = !TextUtils.isEmpty(settingKey) ? settingKey : getKey();
+        mSettingUri = getSettingUri(mSettingKey);
         mWatchUri = mSettingUri;
 
         setPreferenceDataStore(new DataStore());
@@ -100,6 +103,21 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         return null;
     }
 
+    /**
+     * Subclasses backed by a Settings/LineageSettings key override this to read the current
+     * boolean value directly from the settings table.
+     */
+    protected boolean getSettingBoolean(String key, boolean defaultValue) {
+        return defaultValue;
+    }
+
+    /**
+     * Subclasses backed by a Settings/LineageSettings key override this to persist a boolean value
+     * directly to the settings table.
+     */
+    protected void putSettingBoolean(String key, boolean value) {
+    }
+
     @Override
     public void onAttached() {
         super.onAttached();
@@ -107,7 +125,7 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         mAttached = true;
         if (isAvailable()) {
             if (mSettingUri != null) {
-                setChecked(SettingsHelper.get(mContext).getBoolean(mSettingUri, mDefaultValue));
+                setChecked(getSettingBoolean(mSettingKey, mDefaultValue));
             }
             RemotePreferenceManager.get(mContext).attach(getKey(), this);
             if (mWatchUri != null) {
@@ -162,7 +180,9 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         }
         if (isAvailable()) {
             if (remoteToggle && bundle.containsKey(RemotePreference.EXTRA_CHECKED)) {
-                setChecked(bundle.getBoolean(RemotePreference.EXTRA_CHECKED));
+                boolean checked = bundle.getBoolean(RemotePreference.EXTRA_CHECKED);
+                mRemoteChecked = checked;
+                setChecked(checked);
             }
             if (bundle.containsKey(RemotePreference.EXTRA_SWITCH_ENABLED)) {
                 setSwitchEnabled(bundle.getBoolean(RemotePreference.EXTRA_SWITCH_ENABLED, true));
@@ -176,7 +196,7 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
             return;
         }
         if (mSettingUri != null) {
-            setChecked(SettingsHelper.get(mContext).getBoolean(mSettingUri, mDefaultValue));
+            setChecked(getSettingBoolean(mSettingKey, mDefaultValue));
         }
         RemotePreferenceManager.get(mContext).refresh(getKey());
     }
@@ -208,9 +228,10 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         @Override
         public void putBoolean(String key, boolean value) {
             if (mSettingUri == null) {
+                mRemoteChecked = value;
                 RemotePreferenceManager.get(mContext).requestSetChecked(getKey(), value);
             } else {
-                SettingsHelper.get(mContext).putBoolean(mSettingUri, value);
+                putSettingBoolean(mSettingKey, value);
                 RemotePreferenceManager.get(mContext).refresh(getKey());
             }
         }
@@ -218,9 +239,9 @@ public class LineagePartsPrimarySwitchPreference extends PrimarySwitchPreference
         @Override
         public boolean getBoolean(String key, boolean defaultValue) {
             if (mSettingUri != null) {
-                return SettingsHelper.get(mContext).getBoolean(mSettingUri, defaultValue);
+                return getSettingBoolean(mSettingKey, defaultValue);
             }
-            return Boolean.TRUE.equals(getCheckedState());
+            return mRemoteChecked != null ? mRemoteChecked : defaultValue;
         }
     }
 }

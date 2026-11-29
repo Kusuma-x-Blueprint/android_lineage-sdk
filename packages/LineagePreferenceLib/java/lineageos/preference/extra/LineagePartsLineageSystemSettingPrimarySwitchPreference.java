@@ -37,4 +37,15 @@ public class LineagePartsLineageSystemSettingPrimarySwitchPreference
     protected Uri getSettingUri(String key) {
         return key != null ? LineageSettings.System.getUriFor(key) : null;
     }
+
+    @Override
+    protected boolean getSettingBoolean(String key, boolean defaultValue) {
+        return LineageSettings.System.getInt(getContext().getContentResolver(), key,
+                defaultValue ? 1 : 0) != 0;
+    }
+
+    @Override
+    protected void putSettingBoolean(String key, boolean value) {
+        LineageSettings.System.putInt(getContext().getContentResolver(), key, value ? 1 : 0);
+    }
 }

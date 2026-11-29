@@ -37,4 +37,15 @@ public class LineagePartsLineageSecureSettingPrimarySwitchPreference
     protected Uri getSettingUri(String key) {
         return key != null ? LineageSettings.Secure.getUriFor(key) : null;
     }
+
+    @Override
+    protected boolean getSettingBoolean(String key, boolean defaultValue) {
+        return LineageSettings.Secure.getInt(getContext().getContentResolver(), key,
+                defaultValue ? 1 : 0) != 0;
+    }
+
+    @Override
+    protected void putSettingBoolean(String key, boolean value) {
+        LineageSettings.Secure.putInt(getContext().getContentResolver(), key, value ? 1 : 0);
+    }
 }

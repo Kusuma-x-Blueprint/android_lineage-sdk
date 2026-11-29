@@ -35,4 +35,15 @@ public class LineagePartsGlobalSettingPrimarySwitchPreference
     protected Uri getSettingUri(String key) {
         return key != null ? Settings.Global.getUriFor(key) : null;
     }
+
+    @Override
+    protected boolean getSettingBoolean(String key, boolean defaultValue) {
+        return Settings.Global.getInt(getContext().getContentResolver(), key,
+                defaultValue ? 1 : 0) != 0;
+    }
+
+    @Override
+    protected void putSettingBoolean(String key, boolean value) {
+        Settings.Global.putInt(getContext().getContentResolver(), key, value ? 1 : 0);
+    }
 }
