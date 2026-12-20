@@ -12,7 +12,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Resources;
 import android.database.ContentObserver;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -24,6 +26,7 @@ import android.os.Message;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.TypedValue;
@@ -58,9 +61,17 @@ public class NetworkTraffic extends TextView {
     // Threshold is always defined in kbps (8 kbps = 1 kB/s)
     private static final long AUTOHIDE_THRESHOLD = 8;
 
+    private static final float LINE_GAP_DP = 1.5f;
+
     private final int mTextSizeMulti;
+    private final float mLineGap;
+    private final Rect mValueBounds = new Rect();
+    private final Rect mUnitBounds = new Rect();
     private final Handler mTrafficHandler;
     private final SettingsObserver mObserver;
+
+    private String mValueText = "";
+    private String mUnitText = "";
 
     private int mMode = MODE_DISABLED;
     private boolean mNetworkTrafficIsVisible;
@@ -112,6 +123,8 @@ public class NetworkTraffic extends TextView {
             unregisterNetworkCallbacks();
             unregisterScreenReceiver();
             mObserver.unobserve();
+            mValueText = "";
+            mUnitText = "";
             setText("");
             if (mVisibilityListener == null) {
                 setVisibility(GONE);
@@ -141,6 +154,8 @@ public class NetworkTraffic extends TextView {
 
         final Resources resources = getResources();
         mTextSizeMulti = resources.getDimensionPixelSize(R.dimen.net_traffic_multi_text_size);
+        mLineGap = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, LINE_GAP_DP,
+                resources.getDisplayMetrics());
 
         mNetworkTrafficIsVisible = false;
 
@@ -233,15 +248,21 @@ public class NetworkTraffic extends TextView {
                 }
 
                 if (!isVisible) {
+                    mValueText = "";
+                    mUnitText = "";
                     setText("");
                     if (mVisibilityListener == null) {
                         setVisibility(GONE);
                     }
                 } else {
-                    final String output = formatOutput(totalKbps);
+                    final String value = formatValue(totalKbps);
+                    final String unit = formatUnit(totalKbps);
+                    final String output = value + "\n" + unit;
 
                     // Update view if there's anything new to show
                     if (!output.contentEquals(getText())) {
+                        mValueText = value;
+                        mUnitText = unit;
                         setTextSize(TypedValue.COMPLEX_UNIT_PX, (float) mTextSizeMulti);
                         setText(output);
                     }
@@ -259,28 +280,79 @@ public class NetworkTraffic extends TextView {
                 }
             }
 
-            private String formatOutput(long kbps) {
-                final String value;
-                final String unit;
+            private String formatValue(long kbps) {
                 if (kbps < 8000) {
-                    value = String.format("%.0f", (float) kbps / 8);
-                    unit = mContext.getString(R.string.kilobytespersecond_short);
-                } else {
-                    final String format;
-                    if (kbps < 80000) {
-                        format = "%.2f";
-                    } else if (kbps < 800000) {
-                        format = "%.1f";
-                    } else {
-                        format = "%.0f";
-                    }
-                    value = String.format(format, (float) kbps / 8000);
-                    unit = mContext.getString(R.string.megabytespersecond_short);
+                    return String.format("%.0f", (float) kbps / 8);
                 }
-                return value + "\n" + unit;
+                final String format;
+                if (kbps < 80000) {
+                    format = "%.2f";
+                } else if (kbps < 800000) {
+                    format = "%.1f";
+                } else {
+                    format = "%.0f";
+                }
+                return String.format(format, (float) kbps / 8000);
+            }
+
+            private String formatUnit(long kbps) {
+                return mContext.getString(kbps < 8000
+                        ? R.string.kilobytespersecond_short
+                        : R.string.megabytespersecond_short);
             }
         };
         mObserver = new SettingsObserver(mTrafficHandler);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (mValueText.isEmpty() && mUnitText.isEmpty()) {
+            setMeasuredDimension(
+                    resolveSize(0, widthMeasureSpec),
+                    resolveSize(0, heightMeasureSpec));
+            return;
+        }
+        final TextPaint paint = getPaint();
+        paint.getTextBounds(mValueText, 0, mValueText.length(), mValueBounds);
+        paint.getTextBounds(mUnitText, 0, mUnitText.length(), mUnitBounds);
+
+        final int textWidth = (int) Math.ceil(Math.max(
+                paint.measureText(mValueText), paint.measureText(mUnitText)));
+        final int textHeight = mValueBounds.height() + mUnitBounds.height() + Math.round(mLineGap);
+
+        final int width = textWidth + getPaddingLeft() + getPaddingRight();
+        final int height = textHeight + getPaddingTop() + getPaddingBottom();
+        setMeasuredDimension(
+                resolveSize(width, widthMeasureSpec),
+                resolveSize(height, heightMeasureSpec));
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (mValueText.isEmpty() && mUnitText.isEmpty()) {
+            return;
+        }
+        final TextPaint paint = getPaint();
+        paint.setColor(getCurrentTextColor());
+        paint.drawableState = getDrawableState();
+
+        final float valueHeight = mValueBounds.height();
+        final float unitHeight = mUnitBounds.height();
+        final float totalHeight = valueHeight + mLineGap + unitHeight;
+
+        final float contentHeight = getHeight() - getPaddingTop() - getPaddingBottom();
+        final float blockTop = getPaddingTop() + (contentHeight - totalHeight) / 2f;
+
+        final float contentCenterX = getPaddingLeft()
+                + (getWidth() - getPaddingLeft() - getPaddingRight()) / 2f;
+
+        final float valueX = contentCenterX - paint.measureText(mValueText) / 2f;
+        final float valueBaseline = blockTop - mValueBounds.top;
+        canvas.drawText(mValueText, valueX, valueBaseline, paint);
+
+        final float unitX = contentCenterX - paint.measureText(mUnitText) / 2f;
+        final float unitBaseline = blockTop + valueHeight + mLineGap - mUnitBounds.top;
+        canvas.drawText(mUnitText, unitX, unitBaseline, paint);
     }
 
     private void registerScreenReceiver() {
