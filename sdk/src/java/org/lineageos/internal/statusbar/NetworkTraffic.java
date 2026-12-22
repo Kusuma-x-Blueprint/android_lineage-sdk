@@ -56,7 +56,7 @@ public class NetworkTraffic extends TextView {
     private static final int MESSAGE_TYPE_ADD_NETWORK = 2;
     private static final int MESSAGE_TYPE_REMOVE_NETWORK = 3;
 
-    private static final int REFRESH_INTERVAL = 2000;
+    private static final int REFRESH_INTERVAL = 1500;
 
     // Threshold is always defined in kbps (8 kbps = 1 kB/s)
     private static final long AUTOHIDE_THRESHOLD = 8;
@@ -236,8 +236,8 @@ public class NetworkTraffic extends TextView {
 
             private void displayStatsAndReschedule() {
                 final boolean enabled = mMode != MODE_DISABLED && isConnectionAvailable();
-                final long totalKbps = mTxKbps + mRxKbps;
-                final boolean shouldHide = mAutoHide && totalKbps < AUTOHIDE_THRESHOLD;
+                final long maxKbps = Math.max(mTxKbps, mRxKbps);
+                final boolean shouldHide = mAutoHide && maxKbps < AUTOHIDE_THRESHOLD;
 
                 final boolean isVisible = enabled && !shouldHide;
                 if (mNetworkTrafficIsVisible != isVisible) {
@@ -255,8 +255,8 @@ public class NetworkTraffic extends TextView {
                         setVisibility(GONE);
                     }
                 } else {
-                    final String value = formatValue(totalKbps);
-                    final String unit = formatUnit(totalKbps);
+                    final String value = formatValue(maxKbps);
+                    final String unit = formatUnit(maxKbps);
                     final String output = value + "\n" + unit;
 
                     // Update view if there's anything new to show
